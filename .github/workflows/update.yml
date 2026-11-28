@@ -24,10 +24,10 @@ jobs:
       - name: อ่าน Sepolia แล้วให้คะแนน
         env:
           RPC: https://ethereum-sepolia-rpc.publicnode.com
-          SEEDS: 0x9728f9D5f109B7fEb96Ee9843607263ec9a0bd98,0x699ed266FfaFa51e69039def2116a4011DA4471a
+          SEEDS: "0x9728f9D5f109B7fEb96Ee9843607263ec9a0bd98,0x699ed266FfaFa51e69039def2116a4011DA4471a"
           START_BLOCK: "12228860"
           SCALE: "0.001"
-          REPORTED: 0x1E8D9c86C2fD51FFd61F7adcF87BdBb32bDE3897
+          REPORTED: "0x1E8D9c86C2fD51FFd61F7adcF87BdBb32bDE3897"
           EXPLORER: https://sepolia.etherscan.io
         run: python build_static.py
       - name: บันทึกผล
