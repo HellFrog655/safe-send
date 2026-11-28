@@ -11,3 +11,4 @@ sepolia_wallets.env
 *.env
 .rpc_sepolia
 case_live_keys.json
+oracle_updater.key

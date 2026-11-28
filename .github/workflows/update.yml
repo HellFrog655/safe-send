@@ -29,6 +29,7 @@ jobs:
           SCALE: "0.001"
           REPORTED: "0x1E8D9c86C2fD51FFd61F7adcF87BdBb32bDE3897"
           EXPLORER: https://sepolia.etherscan.io
+          ORACLE_KEY: ${{ secrets.ORACLE_KEY }}
         run: python build_static.py
       - name: บันทึกผล
         run: |
