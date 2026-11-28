@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.log
+eth_run*_*.csv
+eth_run*_meta.json
+eth_run*_graph.png
+case_file_meta.json
+case_live_meta.json
+.env
+sepolia_wallets.env
+*.env
+.rpc_sepolia
+case_live_keys.json

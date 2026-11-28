@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: safe-send
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # ต้องมี worker เดียว: ตัวอ่านบล็อกเก็บสถานะไว้ในหน่วยความจำ
+    startCommand: gunicorn -w 1 --threads 8 --timeout 120 -b 0.0.0.0:$PORT risk_api:app
+    healthCheckPath: /api/info
+    envVars:
+      - key: RPC            # Sepolia RPC จาก Alchemy เช่น https://eth-sepolia.g.alchemy.com/v2/<key>
+        sync: false
+      - key: SEEDS          # กระเป๋าแจกเงิน,กระเป๋าเหยื่อ
+        value: "0x9728f9D5f109B7fEb96Ee9843607263ec9a0bd98,0x699ed266FfaFa51e69039def2116a4011DA4471a"
+      - key: START_BLOCK    # บล็อกก่อนเริ่มคดีรอบที่รันสำเร็จ
+        value: "12228860"
+      - key: SCALE
+        value: "0.001"
+      - key: REPORTED       # address โจร
+        value: "0x1E8D9c86C2fD51FFd61F7adcF87BdBb32bDE3897"
+      - key: EXPLORER
+        value: "https://sepolia.etherscan.io"

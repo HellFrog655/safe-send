@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safe Send</title>
+<style>
+  :root { --bg:#F6F4EF; --card:#FFFFFF; --ink:#12202B; --muted:#5A6672; --line:#E3DED3;
+          --accent:#1F5FA8; --bad:#B42318; --badbg:#FDECEA; --warn:#A84F08; --warnbg:#FDF1E4; --ok:#1E7A46; --okbg:#E7F5EC; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 "IBM Plex Sans Thai", Tahoma, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:32px 16px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  label { display:block; font-weight:600; margin:12px 0 4px; }
+  input[type=text] { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button { font:inherit; font-weight:600; padding:10px 16px; border-radius:8px; border:0; cursor:pointer; background:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
+  .mono { font-family:ui-monospace, monospace; font-size:13px; word-break:break-all; }
+  #result { display:none; }
+  #result.bad { background:var(--badbg); border-color:var(--bad); }
+  #result.warn { background:var(--warnbg); border-color:var(--warn); }
+  #result.ok { background:var(--okbg); border-color:var(--ok); }
+  #score { font-size:28px; font-weight:700; }
+  #result.bad #score { color:var(--bad); } #result.warn #score { color:var(--warn); } #result.ok #score { color:var(--ok); }
+  #log { color:var(--muted); font-size:14px; }
+  #net { color:var(--muted); font-size:14px; margin:-16px 0 20px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12.5px; white-space:nowrap; }
+  .pill.bad { background:var(--badbg); color:var(--bad); } .pill.warn { background:var(--warnbg); color:var(--warn); } .pill.ok { background:var(--okbg); color:var(--ok); }
+  button.mini { padding:4px 10px; font-size:13px; }
+  a { color:var(--accent); }
+  .scroll { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Safe Send</h1>
+  <p class="sub">ตรวจความเสี่ยงของ address ปลายทางก่อนโอนผ่าน MetaMask (testnet เท่านั้น)</p>
+  <p id="net"></p>
+
+  <div class="card">
+    <div class="row" style="margin-top:0">
+      <button id="connect">เชื่อม MetaMask</button>
+    </div>
+    <p id="account" class="mono"></p>
+  </div>
+
+  <div class="card">
+    <label for="to">address ปลายทาง</label>
+    <input id="to" type="text" placeholder="0x…" autocomplete="off">
+    <label for="amount">จำนวน (ETH)</label>
+    <input id="amount" type="text" placeholder="เช่น 0.001" inputmode="decimal">
+    <div class="row">
+      <button id="check" class="ghost">ตรวจความเสี่ยง</button>
+      <button id="send" disabled>ส่งผ่าน MetaMask</button>
+    </div>
+  </div>
+
+  <div id="result" class="card">
+    <div id="score"></div>
+    <ul id="reasons"></ul>
+    <label id="confirmWrap" style="display:none;font-weight:400"><input id="confirm" type="checkbox"> เข้าใจความเสี่ยงแล้ว ยังต้องการโอน</label>
+  </div>
+
+  <p id="log"></p>
+
+  <div class="card" id="caseCard" style="display:none">
+    <label style="margin-top:0">กระเป๋าที่ระบบติดตามอยู่ เรียงจากเสี่ยงสุด</label>
+    <p class="sub" style="margin:0 0 8px;font-size:14px">กด "ตรวจ" เพื่อใส่ address ลงช่องด้านบน หรือกดที่ address เพื่อดูบน Etherscan</p>
+    <div class="scroll"><table><thead><tr><th>address</th><th class="n">คะแนน</th><th>ระดับ</th><th></th></tr></thead><tbody id="nodes"></tbody></table></div>
+    <label>ธุรกรรมล่าสุดในคดี</label>
+    <div class="scroll"><table><thead><tr><th>จาก</th><th>ไป</th><th class="n">ETH</th><th>tx</th></tr></thead><tbody id="edges"></tbody></table></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let account = null, checked = null, info = {};
+const short = a => a.slice(0, 6) + "…" + a.slice(-4);
+const cell = (tr, text, cls) => { const td = document.createElement("td"); if (cls) td.className = cls; if (text instanceof Node) td.appendChild(text); else td.textContent = text; tr.appendChild(td); return td; };
+const linkTo = (kind, v, text) => { if (!info.explorer) return document.createTextNode(text); const a = document.createElement("a"); a.href = `${info.explorer}/${kind}/${v}`; a.target = "_blank"; a.rel = "noopener"; a.textContent = text; a.className = "mono"; return a; };
+const cls = s => s >= 0.5 ? "bad" : s >= 0.2 ? "warn" : "ok";
+
+async function loadInfo() {
+  try {
+    info = await (await fetch("api/info")).json();
+    const name = { 11155111: "Sepolia", 31337: "Anvil (ในเครื่อง)", 17000: "Holesky" }[info.chain_id] || `chain ${info.chain_id}`;
+    $("net").textContent = `เครือข่าย ${name} · บล็อกล่าสุด ${info.head ?? "-"} · ระบบติดตาม ${info.txs} ธุรกรรม ${info.addresses} กระเป๋า` + (info.error ? " · กำลังต่อ node ใหม่" : "");
+  } catch (e) { $("net").textContent = "ต่อ risk API ไม่ได้"; }
+}
+
+async function loadCase() {
+  try {
+    const g = await (await fetch("api/graph")).json();
+    if (!g.nodes.length) return;
+    $("caseCard").style.display = "block";
+    const nb = $("nodes"); nb.innerHTML = "";
+    g.nodes.filter(n => !n.seed).slice(0, 30).forEach(n => {
+      const tr = document.createElement("tr");
+      cell(tr, linkTo("address", n.address, short(n.address)));
+      cell(tr, n.score.toFixed(2), "n");
+      const p = document.createElement("span"); p.className = "pill " + cls(n.score); p.textContent = n.level; cell(tr, p);
+      const b = document.createElement("button"); b.className = "ghost mini"; b.textContent = "ตรวจ";
+      b.onclick = () => { $("to").value = n.address; $("to").dispatchEvent(new Event("input")); $("check").click(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+      cell(tr, b); nb.appendChild(tr);
+    });
+    const eb = $("edges"); eb.innerHTML = "";
+    g.edges.slice(-15).reverse().forEach(e => {
+      const tr = document.createElement("tr");
+      cell(tr, linkTo("address", e.from, short(e.from)));
+      cell(tr, linkTo("address", e.to, short(e.to)));
+      cell(tr, Number(e.eth).toFixed(6), "n");
+      cell(tr, linkTo("tx", e.hash, short(e.hash)));
+      eb.appendChild(tr);
+    });
+  } catch (e) { /* ยังไม่มีข้อมูล */ }
+}
+loadInfo().then(loadCase);
+setInterval(() => loadInfo().then(loadCase), 15000);
+const log = t => { $("log").textContent = t; };
+
+function toWei(text) {
+  const s = String(text).trim();
+  if (!/^\d+(\.\d{0,18})?$/.test(s)) throw new Error("จำนวนไม่ถูกต้อง");
+  const [i, f = ""] = s.split(".");
+  return BigInt(i) * 10n ** 18n + BigInt((f + "0".repeat(18)).slice(0, 18));
+}
+
+$("connect").onclick = async () => {
+  if (!window.ethereum) { log("ไม่พบ MetaMask ในเบราว์เซอร์นี้"); return; }
+  try {
+    [account] = await ethereum.request({ method: "eth_requestAccounts" });
+    const chain = await ethereum.request({ method: "eth_chainId" });
+    $("account").textContent = `บัญชี: ${account} · chain ${parseInt(chain, 16)}`;
+    const want = info.chain_id ? "0x" + Number(info.chain_id).toString(16) : null;
+    if (want && chain !== want) {
+      try { await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: want }] }); log("สลับ MetaMask ไปเครือข่ายเดียวกับระบบแล้ว"); }
+      catch (e) { log(`MetaMask อยู่คนละเครือข่ายกับระบบ (ระบบใช้ chain ${info.chain_id}) ให้สลับเครือข่ายใน MetaMask ก่อนส่ง`); }
+    } else log("เชื่อมแล้ว");
+  } catch (e) { log("เชื่อมไม่สำเร็จ: " + (e.message || e)); }
+};
+
+$("check").onclick = async () => {
+  const to = $("to").value.trim();
+  $("send").disabled = true; checked = null;
+  try {
+    const r = await fetch(`risk/${to}`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const box = $("result");
+    box.style.display = "block";
+    box.className = "card " + (d.score === null ? "warn" : d.score >= 0.5 ? "bad" : d.score >= 0.2 ? "warn" : "ok");
+    $("score").textContent = d.score === null ? d.level : `${d.level} · คะแนน ${d.score.toFixed(2)}`;
+    $("reasons").innerHTML = "";
+    d.reasons.forEach(t => { const li = document.createElement("li"); li.textContent = t; $("reasons").appendChild(li); });
+    const risky = d.score !== null && d.score >= 0.5;
+    $("confirmWrap").style.display = risky ? "block" : "none";
+    $("confirm").checked = false;
+    checked = { to: d.address, risky };
+    $("send").disabled = !account || risky;
+    log(account ? "" : "เชื่อม MetaMask ก่อนส่ง");
+  } catch (e) { log("ตรวจไม่สำเร็จ: " + (e.message || e)); }
+};
+
+$("confirm").onchange = () => { $("send").disabled = !account || !$("confirm").checked; };
+$("to").oninput = () => { $("send").disabled = true; checked = null; $("result").style.display = "none"; };
+
+$("send").onclick = async () => {
+  if (!checked) return;
+  try {
+    const value = "0x" + toWei($("amount").value).toString(16);
+    const hash = await ethereum.request({ method: "eth_sendTransaction", params: [{ from: account, to: checked.to, value }] });
+    $("log").textContent = "ส่งแล้ว tx: "; $("log").appendChild(linkTo("tx", hash, hash));
+  } catch (e) { log("ไม่ได้ส่ง: " + (e.message || e)); }
+};
+</script>
+</body>
+</html>
