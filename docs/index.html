@@ -71,6 +71,13 @@
 
   <p id="log"></p>
 
+  <div class="card" id="chainCard" style="display:none">
+    <h2 style="margin-top:0">คะแนนอยู่บน chain</h2>
+    <p>คะแนน AI ทุกกระเป๋าถูกเขียนไว้ใน smart contract <b>RiskOracle</b> บน Sepolia ใครก็อ่านได้ด้วย <span class="mono">riskOf(address)</span> ไม่ต้องผ่านเว็บนี้
+    ส่วนการโอนจากหน้านี้วิ่งผ่าน contract <b>SafeSend</b> ซึ่งปฏิเสธเองบน chain ถ้าปลายทางคะแนนตั้งแต่ 0.50 และหักค่าธรรมเนียม 0.3%</p>
+    <p id="chainInfo" class="mono"></p>
+  </div>
+
   <div class="card" id="caseCard" style="display:none">
     <label style="margin-top:0">กระเป๋าที่ระบบติดตามอยู่ เรียงจากเสี่ยงสุด</label>
     <p class="sub" style="margin:0 0 8px;font-size:14px">กด "ตรวจ" เพื่อใส่ address ลงช่องด้านบน หรือกดที่ address เพื่อดูบน Etherscan</p>
@@ -129,6 +136,51 @@ async function staticRisk(to) {
   return all[to.toLowerCase()] || { address: to, known: false, score: null, level: "ไม่มีข้อมูล",
     reasons: ["ยังไม่มีประวัติธุรกรรมในคดีที่ระบบติดตาม (ธุรกรรมใหม่ใช้เวลาราว 10–20 นาทีกว่าจะขึ้น)"] };
 }
+const RPC_PUBLIC = "https://ethereum-sepolia-rpc.publicnode.com";
+const pad = a => a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+async function ethCall(to, data) {
+  const body = { jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] };
+  const r = await (await fetch(RPC_PUBLIC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  if (r.error) throw new Error(r.error.message);
+  return r.result;
+}
+async function onchainRisk(d, to) {
+  if (!info.oracle) return;
+  try {
+    const res = await ethCall(info.oracle.oracle, "0x9192724e" + pad(to));
+    const w = i => BigInt("0x" + res.slice(2 + 64 * i, 2 + 64 * (i + 1)));
+    const known = w(2) === 1n;
+    if (known) {
+      const s = Number(w(0)) / 10000, t = new Date(Number(w(1)) * 1000);
+      d.score = s; d.known = true;
+      d.level = s >= 0.5 ? "เสี่ยงสูง" : s >= 0.2 ? "น่าสงสัย" : "ต่ำ";
+      d.reasons = [...(d.reasons || []), `คะแนนนี้อ่านจาก RiskOracle บน chain (บันทึกเมื่อ ${t.toLocaleString("th-TH")})`];
+    } else if (d.known) {
+      d.reasons = [...d.reasons, "คะแนนนี้ยังไม่ขึ้น chain (รอบถัดไปจะเขียนขึ้น) SafeSend จึงยังไม่บล็อก"];
+    }
+  } catch (e) { d.reasons = [...(d.reasons || []), "อ่าน RiskOracle บน chain ไม่ได้ตอนนี้: " + (e.message || e)]; }
+}
+function sendParams(value) {
+  if (info.oracle && checked && !checked.risky)
+    return { from: account, to: info.oracle.safesend, value, data: "0x3e58c58c" + pad(checked.to) };
+  return { from: account, to: checked.to, value };
+}
+async function loadChain() {
+  if (!info.oracle) return;
+  $("chainCard").style.display = "block";
+  let fees = "-", n = "-", tracked = "-";
+  try {
+    fees = (Number(BigInt(await ethCall(info.oracle.safesend, "0x13114a9d"))) / 1e18).toFixed(6);
+    n = Number(BigInt(await ethCall(info.oracle.safesend, "0xab5e28c5")));
+    tracked = Number(BigInt(await ethCall(info.oracle.oracle, "0x9dea1c44")));
+  } catch (e) {}
+  const c = $("chainInfo"); c.innerHTML = "";
+  const line = (label, node) => { const div = document.createElement("div"); div.append(label, node); c.appendChild(div); };
+  line("RiskOracle: ", linkTo("address", info.oracle.oracle, info.oracle.oracle));
+  line("SafeSend: ", linkTo("address", info.oracle.safesend, info.oracle.safesend));
+  line(`กระเป๋าที่มีคะแนนบน chain ${tracked} · โอนผ่าน SafeSend แล้ว ${n} ครั้ง · ค่าธรรมเนียมสะสม ${fees} ETH`, document.createTextNode(""));
+}
+setTimeout(loadChain, 1500);
 const log = t => { $("log").textContent = t; };
 
 function toWei(text) {
@@ -157,6 +209,7 @@ $("check").onclick = async () => {
   $("send").disabled = true; checked = null;
   try {
     const d = await staticRisk(to);
+    await onchainRisk(d, to);
     const box = $("result");
     box.style.display = "block";
     box.className = "card " + (d.score === null ? "warn" : d.score >= 0.5 ? "bad" : d.score >= 0.2 ? "warn" : "ok");
@@ -179,7 +232,7 @@ $("send").onclick = async () => {
   if (!checked) return;
   try {
     const value = "0x" + toWei($("amount").value).toString(16);
-    const hash = await ethereum.request({ method: "eth_sendTransaction", params: [{ from: account, to: checked.to, value }] });
+    const hash = await ethereum.request({ method: "eth_sendTransaction", params: [sendParams(value)] });
     $("log").textContent = "ส่งแล้ว tx: "; $("log").appendChild(linkTo("tx", hash, hash));
   } catch (e) { log("ไม่ได้ส่ง: " + (e.message || e)); }
 };
