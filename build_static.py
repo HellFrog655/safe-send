@@ -53,11 +53,20 @@ if os.path.exists(CFG):
         onchain = json.load(open(os.path.join(OUT, "onchain.json")))
     except Exception:
         onchain = {}
-    key = os.environ.get("ORACLE_KEY", "").strip()
+    raw = os.environ.get("ORACLE_KEY", "")
+    m = re.search(r"(?:0x)?([0-9a-fA-F]{64})", raw)        # ทนกรณีวางมามีช่องว่าง/ขึ้นบรรทัด/ข้อความอื่นติดมา
+    key = "0x" + m.group(1) if m else ""
+    if raw and not key:
+        print(f"ORACLE_KEY ไม่ใช่ private key ที่ถูกรูปแบบ (ยาว {len(raw)} ตัวอักษร) ข้ามการเขียนขึ้น chain รอบนี้")
+    acct = None
     if key:
         from eth_account import Account
-        w3 = R.w3
         acct = Account.from_key(key)
+        if acct.address != oc["updater"]:
+            print(f"ORACLE_KEY เป็นของ {acct.address} แต่ updater ใน oracle.json คือ {oc['updater']} ข้ามการเขียนขึ้น chain")
+            acct = None
+    if acct:
+        w3 = R.w3
         O = w3.eth.contract(address=oc["oracle"], abi=json.load(open(os.path.join(HERE, "contracts.json")))["RiskOracle"]["abi"])
         todo = [(d["address"], int(round(d["score"] * 10000))) for d in risk.values() if d["known"] and d["score"] is not None]
         todo = [(a, s) for a, s in todo if abs(s - onchain.get(a, -10**6)) >= 100]    # เปลี่ยนตั้งแต่ 0.01 ขึ้นไป
