@@ -244,7 +244,8 @@ def page():
     return send_from_directory(HERE, "safe_send.html")
 
 
-threading.Thread(target=sync_loop, daemon=True).start()
+if os.environ.get("NO_THREAD") != "1":       # build_static.py ใช้ฟังก์ชันเดียวกันแบบไม่ต้องมีตัวอ่านเบื้องหลัง
+    threading.Thread(target=sync_loop, daemon=True).start()
 
 if __name__ == "__main__":
     assert w3.is_connected(), f"ต่อ {RPC} ไม่ได้"

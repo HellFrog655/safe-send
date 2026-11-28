@@ -1,0 +1,38 @@
+name: update-site
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**"]
+permissions:
+  contents: write
+concurrency:
+  group: update-site
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: อ่าน Sepolia แล้วให้คะแนน
+        env:
+          RPC: https://ethereum-sepolia-rpc.publicnode.com
+          SEEDS: 0x9728f9D5f109B7fEb96Ee9843607263ec9a0bd98,0x699ed266FfaFa51e69039def2116a4011DA4471a
+          START_BLOCK: "12228860"
+          SCALE: "0.001"
+          REPORTED: 0x1E8D9c86C2fD51FFd61F7adcF87BdBb32bDE3897
+          EXPLORER: https://sepolia.etherscan.io
+        run: python build_static.py
+      - name: บันทึกผล
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || (git commit -m "update data" && git pull --rebase && git push)
