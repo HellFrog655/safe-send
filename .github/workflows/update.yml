@@ -30,6 +30,7 @@ jobs:
           REPORTED: "0x1E8D9c86C2fD51FFd61F7adcF87BdBb32bDE3897"
           EXPLORER: https://sepolia.etherscan.io
           ORACLE_KEY: ${{ secrets.ORACLE_KEY }}
+          IGNORE: "0xCEe162A291Abc0a3ed4f70Cc90F84AD98630e44b,0x3330b26Ed441f6eFF2d937F909d2ADeA56E17bb6,0x5fc479fEa32d5dF14e40B279B0A7378b9674d641"
         run: python build_static.py
       - name: บันทึกผล
         run: |

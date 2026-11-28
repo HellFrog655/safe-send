@@ -41,6 +41,8 @@ START_BLOCK = int(os.environ.get("START_BLOCK", "0"))
 SCALE = float(os.environ.get("SCALE", "1"))
 POLL = float(os.environ.get("POLL", "6"))
 SEEDS = {Web3.to_checksum_address(a.strip()) for a in os.environ.get("SEEDS", "").split(",") if a.strip()}
+# address ของระบบเอง (updater, contract) ไม่ใช่ส่วนของคดี ไม่เอาเข้ากราฟ
+IGNORE = {Web3.to_checksum_address(a.strip()) for a in os.environ.get("IGNORE", "").split(",") if a.strip()}
 REPORTED = [Web3.to_checksum_address(a.strip()) for a in os.environ.get("REPORTED", "").split(",") if a.strip()]
 SNAPSHOT = os.path.join(HERE, os.environ.get("SNAPSHOT", "case_snapshot.json"))
 EXPLORERS = {11155111: "https://sepolia.etherscan.io", 17000: "https://holesky.etherscan.io", 1: "https://etherscan.io"}
@@ -78,6 +80,8 @@ def reported_addresses():
 
 def keep(frm, to):
     """เลือกธุรกรรมที่เกี่ยวกับคดี: เงินที่ไหลออกจากกลุ่มต้นทาง (core) และคนนอกที่โอนเข้ามาหา core"""
+    if frm in IGNORE or to in IGNORE:
+        return False
     if not SEEDS:
         return True                       # Anvil ในเครื่อง: ทุกธุรกรรมเป็นของแล็บ
     core = state["core"]
@@ -142,7 +146,7 @@ def scored():
     """สร้างกราฟและให้คะแนนใหม่เมื่อมีธุรกรรมเพิ่ม"""
     catch_up()
     with lock:
-        rows = list(state["rows"])
+        rows = [r for r in state["rows"] if r[2] not in IGNORE and r[3] not in IGNORE]
     with score_lock:
         return _rescore(rows)
 
@@ -216,7 +220,7 @@ def info():
 def graph():
     F, score = scored()
     with lock:
-        rows = list(state["rows"])
+        rows = [r for r in state["rows"] if r[2] not in IGNORE and r[3] not in IGNORE]
     # คนนอกที่แค่โอนเข้ากระเป๋าต้นทาง (เช่น faucet ที่เติมเงินให้กระเป๋าแจกเงิน) ไม่เกี่ยวกับคดี ไม่ต้องแสดง
     touches = {}
     for _, _, f, t, _ in rows:

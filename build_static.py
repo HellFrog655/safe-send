@@ -70,6 +70,8 @@ if os.path.exists(CFG):
         O = w3.eth.contract(address=oc["oracle"], abi=json.load(open(os.path.join(HERE, "contracts.json")))["RiskOracle"]["abi"])
         todo = [(d["address"], int(round(d["score"] * 10000))) for d in risk.values() if d["known"] and d["score"] is not None]
         todo = [(a, s) for a, s in todo if abs(s - onchain.get(a, -10**6)) >= 100]    # เปลี่ยนตั้งแต่ 0.01 ขึ้นไป
+        gone = [a for a, s in onchain.items() if a.lower() not in risk and s != 0]       # ไม่อยู่ในคดีแล้ว → ล้างเป็น 0
+        todo += [(a, 0) for a in gone]
         for i in range(0, len(todo), 40):
             batch = todo[i:i + 40]
             try:
